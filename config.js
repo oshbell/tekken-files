@@ -14,9 +14,15 @@ window.TEKKEN_CONFIG = {
   SITE_TITLE: "鉄研ファイル共有",
   // サイト全体の合言葉（入場ゲート）。開いた直後に合言葉入力画面が出て、
   // 合わないと一覧・アップロード・ダウンロード画面に進めません。
-  // ★公開前に必ず自分たちの合言葉に書き換えて、部員にだけ伝えてください。
-  // 空文字にすると合言葉なし（誰でも入れる）になります。
-  // ※簡易ガードです。config.js を見れば合言葉が分かるため、完全な認証ではありません。
-  PASSPHRASE: "tekken",
+  // 合言葉は毎週月曜00:00（日本時間）に自動で変わります（例: H2-207）。
+  // 枕草子BOTの /aikotoba コマンド、または毎週月曜のDiscord通知で確認してください。
+  // 下の種（seed）はBOT側（Railwayの AIKOTOBA_SEED）と必ず同じ値にすること。
+  // 種を変えると合言葉が総入れ替えになります。
+  // ※簡易ガードです。config.js と app.js を見れば合言葉を計算できるため、
+  //   完全な認証ではありません。URLと合言葉は部員にだけ伝えてください。
+  WEEKLY_PASSPHRASE: true,
+  PASSPHRASE_SEED: "tekken-files",
+  // WEEKLY_PASSPHRASE が false のときだけ使う固定合言葉（空文字で合言葉なし）
+  PASSPHRASE: "",
   MAX_FILE_MB: 50,         // 1ファイル上限（Supabase無料枠は50MBまで）
 };

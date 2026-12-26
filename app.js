@@ -6,8 +6,50 @@ const CFG = window.TEKKEN_CONFIG || {};
 const DEMO = !CFG.SUPABASE_URL || !CFG.SUPABASE_ANON_KEY;
 const BUCKET = CFG.BUCKET || "tekken-files";
 const MAX_BYTES = (CFG.MAX_FILE_MB || 50) * 1024 * 1024;
-// サイト全体の合言葉（旧UPLOAD_PASSPHRASE設定も後方互換で読む）
-const PASSPHRASE = CFG.PASSPHRASE || CFG.UPLOAD_PASSPHRASE || "";
+// サイト全体の合言葉。既定は週替わり（毎週月曜00:00 JSTに自動変更）で、
+// 編成名形式（例: H2-207）。枕草子BOT（bot.py の weekly_aikotoba）と
+// 共通アルゴリズムで計算する。ハッシュ・種（PASSPHRASE_SEED）・上書き表が
+// BOT側と一致していないとずれる。
+const WEEKLY_PASSPHRASE = CFG.WEEKLY_PASSPHRASE !== false;
+const PASSPHRASE_SEED = CFG.PASSPHRASE_SEED || "tekken-files";
+// 固定合言葉（WEEKLY_PASSPHRASE=false のときだけ使う。旧設定も後方互換で読む）
+const STATIC_PASSPHRASE = CFG.PASSPHRASE || CFG.UPLOAD_PASSPHRASE || "";
+// 特定の週だけ合言葉を固定する上書き表（キーはその週の月曜日の日付）。
+// 2026-12-21週はユーザー指定で H2-207。BOT側 bot.py にも同じ表がある。
+const AIKOTOBA_OVERRIDES = {
+  "2026-12-21": "H2-207",
+};
+function fnv1a32(text){  // FNV-1a 32bit。BOT側 _fnv1a32 と同一実装
+  let h = 0x811c9dc5;
+  for(const b of new TextEncoder().encode(text)){
+    h ^= b;
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+function aikotobaWeekMonday(now){  // 日本時間で、その週の月曜日 "YYYY-MM-DD"
+  const jst = new Date((now || new Date()).getTime() + 9 * 3600 * 1000);
+  const monday = new Date(Date.UTC(
+    jst.getUTCFullYear(), jst.getUTCMonth(),
+    jst.getUTCDate() - ((jst.getUTCDay() + 6) % 7)));
+  return monday.toISOString().slice(0, 10);
+}
+function weeklyPassphrase(now){
+  const monday = aikotobaWeekMonday(now);
+  if(AIKOTOBA_OVERRIDES[monday]) return AIKOTOBA_OVERRIDES[monday];
+  const letter = String.fromCharCode(65 + fnv1a32(PASSPHRASE_SEED + ":" + monday + ":1") % 26);
+  const digit = 1 + fnv1a32(PASSPHRASE_SEED + ":" + monday + ":2") % 9;
+  const num = String(100 + fnv1a32(PASSPHRASE_SEED + ":" + monday + ":3") % 900).padStart(3, "0");
+  return letter + digit + "-" + num;
+}
+// 現在有効な合言葉（空文字なら合言葉なし）
+function currentPassphrase(){
+  return WEEKLY_PASSPHRASE ? weeklyPassphrase() : STATIC_PASSPHRASE;
+}
+// 解除状態のキー。週が変わると前の週の解除は無効になる
+function unlockToken(){
+  return WEEKLY_PASSPHRASE ? "week:" + aikotobaWeekMonday() : "static";
+}
 const UNLOCK_KEY = "tekken-files-unlocked";
 const IMAGE_EXT = ["jpg","jpeg","png","gif","webp","avif","bmp","svg","heic","heif"];
 const ICONS = {pdf:"📕",doc:"📘",docx:"📘",xls:"📗",xlsx:"📗",csv:"📗",ppt:"📙",pptx:"📙",
@@ -226,18 +268,24 @@ $("reload").addEventListener("click", loadFiles);
 /* ---------- 合言葉ゲート ---------- */
 // 合言葉なし設定、またはこのタブで解除済みなら入れる
 function isUnlocked(){
-  if(!PASSPHRASE) return true;
-  try{ return sessionStorage.getItem(UNLOCK_KEY) === "1"; }catch(e){ return false; }
+  if(!currentPassphrase()) return true;
+  try{ return sessionStorage.getItem(UNLOCK_KEY) === unlockToken(); }catch(e){ return false; }
 }
 function unlock(){
-  try{ sessionStorage.setItem(UNLOCK_KEY, "1"); }catch(e){}
+  try{ sessionStorage.setItem(UNLOCK_KEY, unlockToken()); }catch(e){}
   document.body.classList.remove("locked");
   $("gate").hidden = true;
   loadFiles();
 }
 // 合言葉が合えば true（画面遷移込み）、違えば false
 function tryUnlock(value){
-  if(!PASSPHRASE || value === PASSPHRASE){ unlock(); return true; }
+  const pass = currentPassphrase();
+  const input = String(value).trim();
+  // 週替わり合言葉（編成名形式）は大文字・小文字どちらでも可
+  const ok = WEEKLY_PASSPHRASE
+    ? input.toUpperCase() === pass.toUpperCase()
+    : input === pass;
+  if(!pass || ok){ unlock(); return true; }
   return false;
 }
 $("gate-form").addEventListener("submit", (e)=>{
